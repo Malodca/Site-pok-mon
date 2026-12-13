@@ -1,0 +1,26 @@
+name: Mise à jour quotidienne des prix
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Récupérer les prix du jour
+        run: node scripts/update.mjs
+      - name: Enregistrer les données
+        run: |
+          git config user.name "pokecote-bot"
+          git config user.email "pokecote-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Prix du jour" && git push)
