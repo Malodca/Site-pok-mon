@@ -37,24 +37,32 @@ console.log(`Cardmarket : ${prods.length} produits scellés, ${prices.size} prix
 if (prods.length) {
   wr("sealed.json", prods.map((p) => {
     const g = prices.get(p.idProduct) || {};
-    return { i: p.idProduct, n: p.name, c: p.categoryName || "", t: g.trend ?? g.avg ?? null };
+    return { i: p.idProduct, n: p.name, c: p.categoryName || "", t: g.trend ?? g.avg ?? null, a7: g.avg7 ?? null, a30: g.avg30 ?? null };
   }));
 }
 for (const pid of col.sealed || []) {
   const g = prices.get(pid);
   const t = g && (g.trend ?? g.avg);
-  if (t != null) put("s:" + pid, { cm: t });
+  if (t != null) put("s:" + pid, { cm: t, e: [t, g.avg7, g.avg30].filter((x) => x > 0) });
 }
 
 // 2) Cartes : prix du jour via TCGdex (Cardmarket EUR + TCGplayer USD)
 const pr = (d) => {
-  const p = d.pricing || {}, cm = p.cardmarket, tp = p.tcgplayer;
-  let t = null;
-  if (tp) {
-    const k = Object.keys(tp).find((k) => tp[k] && typeof tp[k] === "object" && tp[k].marketPrice != null);
-    t = k ? tp[k].marketPrice : null;
+  const p = d.pricing || {}, cm = p.cardmarket, tp = p.tcgplayer, v = d.variants;
+  const ho = !!(v && !Array.isArray(v) && v.holo && !v.normal);
+  const pk = (o, k) => (ho ? (o[k + "-holo"] ?? o[k]) : (o[k] ?? o[k + "-holo"]));
+  let e = [], cmT = null, u = [], tM = null;
+  if (cm) {
+    const t = pk(cm, "trend");
+    cmT = t ?? pk(cm, "avg") ?? null;
+    e = [t, pk(cm, "avg7"), pk(cm, "avg30")].filter((x) => x > 0);
   }
-  return { cm: cm ? (cm.trend ?? cm.avg ?? null) : null, tcg: t };
+  if (tp) {
+    const ks = Object.keys(tp).filter((k) => tp[k] && typeof tp[k] === "object");
+    const k = ho && ks.includes("holo") ? "holo" : ks.includes("normal") ? "normal" : ks[0];
+    if (k) { tM = tp[k].marketPrice ?? null; u = [tp[k].marketPrice, tp[k].midPrice].filter((x) => x > 0); }
+  }
+  return { cm: cmT, tcg: tM, e, u };
 };
 const cards = col.cards || [];
 let idx = 0, ok = 0;
