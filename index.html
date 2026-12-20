@@ -60,6 +60,8 @@ nav button{background:none;border:0;color:var(--mut);font-size:20px;display:flex
 .rgs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.rg{text-align:center}.rg svg{width:100%}.rg b{display:block}
 .t .ph{position:absolute;inset:0}.t img{position:relative}
 .hc{cursor:pointer}.hc b.n{font-size:26px;display:block;margin:4px 0}
+.r{position:relative}.own{position:absolute;top:-11px;right:10px;background:#16a37f;color:#fff;border-radius:16px;padding:3px 10px;font-weight:700;font-size:13px;z-index:1}
+.t .en{position:absolute;top:6px;left:6px;background:#5b7cfa;color:#fff;border-radius:8px;padding:1px 6px;font-size:11px;font-weight:700;z-index:1}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#fff;color:#111;padding:9px 16px;border-radius:20px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;z-index:9}#toast.on{opacity:1}
 </style>
 </head>
@@ -90,22 +92,30 @@ const norm=s=>(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCas
 const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
 // cote = moyenne des sources renseignées (EUR) : Cardmarket, TCGplayer converti, autre
 const avgOf=a=>{a=a.filter(x=>x!=null&&!isNaN(x)&&x>0);return a.length?a.reduce((t,x)=>t+x)/a.length:null};
-const webAvg=p=>avgOf([...(p.e||[]),...(p.u||[]).map(x=>x*S.fx)]);
+const mid=a=>{a=[...a].sort((x,y)=>x-y);const n=a.length;return n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2};
+function webGroups(p){let a=(p.e||[]).filter(x=>x>0),b=(p.u||[]).map(x=>x*S.fx).filter(x=>x>0),conf=false;
+ if(a.length&&b.length){const ma=mid(a),mb=mid(b);if(Math.max(ma,mb)/Math.min(ma,mb)>8){conf=true;if(ma<mb)a=[];else b=[]}}
+ return{a,b,conf}}
+const webAvg=p=>{const g=webGroups(p);return avgOf([...g.a,...g.b])};
+const webConf=p=>webGroups(p).conf;
 const coteWith=(c,p)=>{p=p||{};const base=c.gr?null:(webAvg(p)??avgOf([p.cm,p.tcg!=null?p.tcg*S.fx:null]));return avgOf([base,c.eb,c.other])||0};
 const cote=c=>coteWith(c,c);
 const cmUrl=c=>"https://www.cardmarket.com/fr/Pokemon/Products/Singles?searchString="+encodeURIComponent(c.name)+"&language="+c.cmLang;
-const UI={page:"home",exact:false,view:"g",sort:"name",q:"",res:[],tab:"all",stab:"all",per:"30",ser:"tot",cs:new Set(),blk:"all",gf:"all",cview:"g",vgr:true,setF:null,cq:"",hq:"",elg:null,eq:"",ev:"l",ecl:false,open:null},REG={},DC={},OPEN=new Set();
+const UI={page:"home",exact:false,view:"g",sort:"name",q:"",res:[],tab:"all",stab:"all",per:"30",ser:"tot",cs:new Set(),blk:"all",gf:"all",cview:"g",vgr:true,setF:null,cq:"",hq:"",elg:null,eq:"",ev:"l",ecl:false,open:null,sc:null,sset:null,sf:"all"},REG={},DC={},OPEN=new Set();
 let tm;
 function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove("on"),1600)}
 function pr(d){const p=d.pricing||{},cm=p.cardmarket,tp=p.tcgplayer,v=d.variants,ho=!!(v&&!Array.isArray(v)&&v.holo&&!v.normal);
- const pk=(o,k)=>ho?(o[k+"-holo"]??o[k]):(o[k]??o[k+"-holo"]);let e=[],cmT=null,u=[],tM=null;
- if(cm){const t=pk(cm,"trend");cmT=t??pk(cm,"avg")??null;e=[t,pk(cm,"avg7"),pk(cm,"avg30")].filter(x=>x>0)}
+ const pos=x=>x>0?x:null;let e=[],cmT=null,u=[],tM=null;
+ if(cm){const b=k=>pos(cm[k])??pos(cm[k+"-holo"]);cmT=b("trend")??b("avg")??null;e=[b("trend"),b("avg7"),b("avg30")].filter(x=>x>0)}
  if(tp){const ks=Object.keys(tp).filter(k=>tp[k]&&typeof tp[k]==="object"),k=ho&&ks.includes("holo")?"holo":ks.includes("normal")?"normal":ks[0];
-  if(k){tM=tp[k].marketPrice??null;u=[tp[k].marketPrice,tp[k].midPrice].filter(x=>x>0)}}
+  if(k){tM=pos(tp[k].marketPrice);u=[tp[k].marketPrice,tp[k].midPrice].filter(x=>x>0)}}
  return{cm:cmT,tcg:tM,e,u}}
+let JPX=null;const jpxLoad=()=>JPX||(JPX=fetch("data/jp_prices.json").then(r=>r.ok?r.json():{}).catch(()=>({})));
 function det(lg,id,force){const k=lg+"|"+id;if(force)delete DC[k];
- return DC[k]||(DC[k]=fetch(API+lg+"/cards/"+id).then(r=>r.json()).then(d=>({img:d.image?d.image+"/low.webp":"",sid:(d.set&&d.set.id)||"",tp:(d.thirdParty&&d.thirdParty.tcgplayer)||null,pr:pr(d),set:(d.set&&d.set.name)||"",code:(d.set&&d.set.abbreviation&&d.set.abbreviation.official)||id.split("-")[0].toUpperCase(),localId:d.localId||""})).catch(()=>{delete DC[k];return null}))}
-const ptxt=p=>{const v=p?(p.cm??(p.tcg!=null?p.tcg*S.fx:null)):null;return v==null?"—":eur(v)};
+ return DC[k]||(DC[k]=fetch(API+lg+"/cards/"+id).then(r=>r.json()).then(async d=>{const r={img:d.image?d.image+"/low.webp":"",sid:(d.set&&d.set.id)||"",tp:(d.thirdParty&&d.thirdParty.tcgplayer)||null,pr:pr(d),set:(d.set&&d.set.name)||"",code:(d.set&&d.set.abbreviation&&d.set.abbreviation.official)||id.split("-")[0].toUpperCase(),localId:d.localId||""};
+  if(lg==="ja"&&!(r.pr.u||[]).length&&!(r.pr.e||[]).length){const J=await jpxLoad(),u=J[r.sid.toLowerCase().replace(/[^a-z0-9]/g,"")+"|"+parseInt(r.localId,10)];if(u>0){r.pr.u=[u];r.pr.tcg=u}}
+  return r}).catch(()=>{delete DC[k];return null}))}
+const ptxt=p=>{const v=p?(webAvg(p)??avgOf([p.cm,p.tcg!=null?p.tcg*S.fx:null])):null;return v==null?"—":eur(v)};
 // chargement paresseux du prix et du code d'extension quand la carte devient visible
 const io=new IntersectionObserver(es=>es.forEach(async e=>{if(!e.isIntersecting)return;io.unobserve(e.target);const el=e.target,[lg,id]=el.dataset.k.split("|");
  const d=await det(lg,id),p=el.querySelector(".pr"),sc=el.querySelector(".sc");if(p)p.textContent=ptxt(d&&d.pr);if(sc&&d)sc.textContent=d.code;
@@ -113,9 +123,9 @@ const io=new IntersectionObserver(es=>es.forEach(async e=>{if(!e.isIntersecting)
   if(u){const im=new Image();im.src=u;im.alt="";ph.replaceWith(im)}else ph.insertAdjacentHTML("beforeend","<small>Image indisponible</small>")}}),{rootMargin:"300px"});
 const observe=r=>r.querySelectorAll("[data-k]").forEach(e=>io.observe(e));
 const tryImg=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(u);i.onerror=()=>r(null);i.src=u});
-async function altImg(lg,id){const d=await det(lg,id),c=[];
+async function altImg(lg,id){if(["ja","ko","zh-cn","zh-tw"].includes(lg))return null;const d=await det(lg,id),c=[];
  if(lg!=="en"){const e=await det("en",id);if(e&&e.img)c.push(e.img)}
- if(d&&d.tp)c.push("https://product-images.tcgplayer.com/fit-in/437x610/"+d.tp+".jpg");
+ if(d&&d.tp&&d.pr&&(d.pr.u||[]).length)c.push("https://product-images.tcgplayer.com/fit-in/437x610/"+d.tp+".jpg");
  if(d&&d.sid){const n=String(d.localId||"").replace(/^0+/,""),sid=d.sid.replace(/^([a-z]+)0+(\d)/,"$1$2");c.push("https://images.pokemontcg.io/"+sid+"/"+n+".png")}
  for(const u of c){if(await tryImg(u))return u}return null}
 function fixC(im,id){im.remove();const c=S.cards.find(x=>x.id===id);if(!c||c.tried||!c.tcgId)return;c.tried=1;
@@ -127,7 +137,7 @@ function tile(c,mode){const k=c.lg+"|"+c.id;REG[k]=c;
  const img=c.image?`<img src="${c.image}/low.webp" loading="lazy" alt="${esc(c.name)}" onerror="imgErr(this)">`:`<div class="ph">${esc(c.name)}<small>${c.id}</small></div>`;
  const bt=`<button data-a="a">＋ Ajouter</button>`;
  if(mode==="l")return`<div class="r" data-k="${k}"><div class="th">${img}</div><div class="nm"><b>${esc(c.name)}</b><small>${c.id}</small></div><span class="pr">…</span><div class="ac">${bt}</div></div>`;
- return`<div class="t" data-k="${k}">${img}<div class="b"><span class="pr">…</span><span class="sc"></span></div><div class="ac">${bt}</div></div>`}
+ return`<div class="t" data-k="${k}">${img}${c.alt?'<span class="en">EN</span>':""}<div class="b"><span class="pr">…</span><span class="sc"></span></div><div class="ac">${bt}</div></div>`}
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-a]");if(b)askAdd(REG[b.closest("[data-k]").dataset.k])});
 const CONDS=[["M","Mint (M)"],["NM","Near Mint (NM)"],["EX","Excellent (EX)"],["GD","Good (GD)"],["LP","Light Played (LP)"],["PL","Played (PL)"],["PO","Poor (PO)"]];
 const GCO=["PSA","BGS (Beckett)","CGC","CCC","Collect Aura","SGC","TAG","ACE (Ace Grading)","AGS","HGA","ARS (Japon)","PCA","MNT","GMA","BCCG","BCG","RCG","CSG","UGS","Meteor","Omega","Orion","Umbra","Rare Edition","Global TCG Grading","Autre"];
@@ -176,20 +186,23 @@ async function search(){
  const lg=S.lg,cjk=/[^\x00-\u024f]/.test(q),asian=NL.includes(lg)&&!cjk;$("cnt").textContent="Recherche…";
  try{let d;
   if(asian){const ids=await speciesIds(q);
-   const rs=await Promise.all(ids.map(i=>fetch(API+lg+"/dex-ids/"+i).then(r=>r.json()).then(j=>j.cards||[]).catch(()=>[])));
+   const nm=(await Promise.all(ids.slice(0,6).map(i=>locName(i,lg).catch(()=>null)))).filter(Boolean);
+   const rs=await Promise.all([...ids.map(i=>fetch(API+lg+"/dex-ids/"+i).then(r=>r.json()).then(j=>j.cards||[]).catch(()=>[])),...nm.map(x=>fetch(API+lg+"/cards?name="+encodeURIComponent(x)).then(r=>r.json()).then(j=>Array.isArray(j)?j:[]).catch(()=>[]))]);
    const seen=new Set();d=rs.flat().filter(c=>c&&c.id&&c.name&&!seen.has(c.id)&&seen.add(c.id))}
   else{d=await(await fetch(API+lg+"/cards?name="+encodeURIComponent(q))).json();
    const n=norm(q),nn=n.replace(/[^a-z0-9]+/g," ").trim();
-   d=d.filter(c=>c.name&&(UI.exact?norm(c.name)===n:cjk?c.name.includes(q):(" "+norm(c.name).replace(/[^a-z0-9]+/g," ")).includes(" "+nn)))}
+   d=d.filter(c=>c.name&&(UI.exact?norm(c.name)===n:cjk?c.name.includes(q):(" "+norm(c.name).replace(/[^a-z0-9]+/g," ")).includes(" "+nn)));
+   if(!cjk&&lg!=="en"){const en=await fetch(API+"en/cards?name="+encodeURIComponent(q)).then(r=>r.json()).catch(()=>[]);
+    if(Array.isArray(en)){const have=new Set(d.map(c=>c.id));d=d.concat(en.filter(c=>c.name&&!have.has(c.id)&&(UI.exact?norm(c.name)===n:(" "+norm(c.name).replace(/[^a-z0-9]+/g," ")).includes(" "+nn))).map(c=>({...c,lg:"en",alt:1})))}}}
   if(q!==UI.q.trim()||lg!==S.lg)return;
-  UI.res=d.map(c=>({...c,lg}));showRes();
+  UI.res=d.map(c=>({...c,lg:c.lg||lg}));showRes();
   if(!d.length&&asian)$("cnt").textContent="Aucun résultat. Tape le nom d'un Pokémon (ex : rayquaza) ou son nom en japonais, coréen ou chinois."}
  catch(e){$("cnt").textContent="Impossible de joindre l'API ("+e.message+"). Ouvre le site depuis un hébergement https ou un vrai navigateur, pas depuis un aperçu de fichier."}}
 function showRes(){const box=$("rs");if(!box)return;const R=[...UI.res];
  R.sort((a,b)=>UI.sort==="id"?a.id.localeCompare(b.id,"en",{numeric:true}):a.name.localeCompare(b.name));
- $("cnt").textContent=UI.q.trim().length<2?"":R.length+" résultat"+(R.length>1?"s":"")+(R.length>150?" (150 affichés, précise ta recherche)":"");
+ $("cnt").textContent=UI.q.trim().length<2?"":R.length+" résultat"+(R.length>1?"s":"")+(R.length>300?" (300 affichés, précise ta recherche)":"");
  box.className=UI.view==="l"?"":"grid"+(UI.view==="c"?" c":"");
- box.innerHTML=R.slice(0,150).map(c=>tile(c,UI.view)).join("");observe(box)}
+ box.innerHTML=R.slice(0,300).map(c=>tile(c,UI.view)).join("");observe(box)}
 const setView=v=>{UI.view=v;render()};
 function pSearch(){return`<h1>Recherche</h1>
 <div style="position:relative"><input class="in" id="q" placeholder="Début du nom (ex : ra)" value="${esc(UI.q)}" oninput="typing()" autocomplete="off"><button class="x" onclick="UI.q='';UI.res=[];render()">✕</button></div>
@@ -304,27 +317,47 @@ const mt=(t,ws)=>ws.some(w=>fz(t,w))||(AL[t]||[]).some(a=>ws.some(w=>w.startsWit
 let SETN=null,SRES=[];
 const setNames=()=>SETN||(SETN=Promise.all(["en","fr"].map(l=>fetch(API+l+"/sets").then(r=>r.json()).catch(()=>[]))).then(([en,fr])=>{const m=new Map();
  (Array.isArray(en)?en:[]).forEach(x=>m.set(x.id,{en:x.name,loc:[x.name]}));(Array.isArray(fr)?fr:[]).forEach(x=>{const e=m.get(x.id)||{en:x.name,loc:[]};e.loc.push(x.name);m.set(x.id,e)});return[...m.values()]}));
-async function sSearch(){const q=$("sq").value.trim(),box=$("sres");
- if(q.length<2){box.innerHTML="";return}
+const CATORD=["Booster","Display","Lot de boosters","Coffret Dresseur d'élite","Tripack","Duopack","Blister","Tin","Build & Battle","Deck","Coffret / Collection","Carton","Autre"];
+let CATG=null;
+function buildCat(){CATG=new Map();CAT.forEach(p=>{if(!CATG.has(p.c))CATG.set(p.c,[]);CATG.get(p.c).push(p)})}
+const pPrice=p=>avgOf([...(p.e||[]),...(p.u||[]).map(x=>x*S.fx)]);
+const imgOf=p=>p.im||(p.i&&/^t\d+$/.test(p.i)?"https://product-images.tcgplayer.com/fit-in/437x437/"+p.i.slice(1)+".jpg":"");
+const fil=p=>UI.sc!=="Booster"||UI.sf==="all"||p.f===UI.sf;
+const ownB=p=>{const q=p.i?S.sealed.filter(x=>x.pid===p.i||"c"+x.pid===p.i).reduce((a,x)=>a+x.qty,0):0;return q?`<span class="own">${q} 📦</span>`:""};
+// noms français : traduction des extensions via TCGdex (en -> fr) et des types de produits
+let SETFR=null,SETFRL=false;
+const TYR=[[/elite trainer box/gi,"Coffret Dresseur d'élite"],[/booster box|booster display/gi,"Display"],[/booster bundle/gi,"Lot de boosters"],[/sleeved booster pack/gi,"Booster sous sachet"],[/booster pack/gi,"Booster"],[/3[- ]pack blister|three[- ]pack blister/gi,"Tripack"],[/2[- ]pack blister|two[- ]pack blister/gi,"Duopack"],[/\bblister\b/gi,"Blister"]];
+function frName(n){n=n||"";if(!SETFR)return n;let r=n;const x=norm(n),st=SETFR.find(z=>x.includes(norm(z.en)));
+ if(st&&st.fr){const i=norm(r).indexOf(norm(st.en));if(i>=0)r=r.slice(0,i)+st.fr+r.slice(i+st.en.length)}
+ TYR.forEach(([a,b])=>{r=r.replace(a,b)});return r}
+function loadFr(){if(SETFRL)return;SETFRL=true;setNames().then(sn=>{SETFR=sn.map(z=>({en:z.en,fr:z.loc[1]||z.loc[0]})).filter(z=>z.en&&z.en.length>3).sort((a,b)=>b.en.length-a.en.length);if(UI.page==="seal"&&!busy())render()}).catch(()=>{})}
+function pErr(im){if(!im.dataset.r&&im.dataset.i){im.dataset.r=1;im.src="https://product-images.tcgplayer.com/fit-in/437x437/"+im.dataset.i.slice(1)+".jpg"}else im.remove()}
+const pim=p=>imgOf(p)?`<img src="${esc(imgOf(p))}" data-i="${esc(p.i||"")}" loading="lazy" alt="" onerror="pErr(this)" style="max-height:70px;object-fit:contain">`:"";
+const prow=(p,k)=>`<div class="r" style="margin-top:14px">${ownB(p)}<div class="th" style="width:54px;text-align:center">${pim(p)||"📦"}</div><div class="nm"><b style="white-space:normal">${esc(frName(p.n))}</b><small>${esc(frName(p.g||""))}${p.v?" · "+esc(p.v):""}</small></div><span class="pr">${pPrice(p)?eur(pPrice(p)):"—"}</span><div class="ac"><button onclick="askAddS(${k})">＋ Ajouter</button></div></div>`;
+const CATTOK={display:"Display",etb:"Coffret Dresseur d'élite",tripack:"Tripack",duopack:"Duopack"};
+const ct=(t,p,W)=>CATTOK[t]?p.c===CATTOK[t]:mt(t,W(p));
+async function sSearch(){const q=$("sq").value.trim(),box=$("sres"),body=$("sbody");
+ if(q.length<2){box.innerHTML="";if(body)body.style.display="";return}
  const toks=wd(q),nt=toks.filter(t=>!TW.has(t)&&!AL[t]),tt=toks.filter(t=>!nt.includes(t));
- const seen=new Set(),res=[],add=p=>{if(!seen.has(p)){seen.add(p);res.push(p)}};
- if(CAT)CAT.forEach(p=>{const ws=p._w||(p._w=wd(p.n));if(toks.every(t=>mt(t,ws)))add(p)});
+ const seen=new Set(),res=[],add=p=>{if(!seen.has(p)){seen.add(p);res.push(p)}},W=p=>p._w||(p._w=wd(p.n+" "+(p.g||"")));
+ if(CAT)CAT.forEach(p=>{if(toks.every(t=>ct(t,p,W)))add(p)});
  let sn=[];try{sn=await setNames()}catch(e){}
  if($("sq").value.trim()!==q)return;
  if(nt.length)sn.forEach(x=>{const ws=x.loc.flatMap(wd);if(!nt.every(t=>ws.some(w=>fz(t,w))))return;
-  if(CAT){const en=norm(x.en);CAT.forEach(p=>{if(norm(p.n).includes(en)){const w2=p._w||(p._w=wd(p.n));if(tt.every(t=>mt(t,w2)))add(p)}})}
-  else["Display (Booster Box)","Elite Trainer Box","Booster","Bundle"].forEach(ty=>{if(tt.every(t=>mt(t,wd(ty))))add({n:x.loc[x.loc.length-1]+" — "+ty,c:"Suggestion (sans prix)",t:null,i:null})})});
- SRES=res.sort((a,b)=>a.n.localeCompare(b.n)).slice(0,60);
- box.innerHTML=(CAT?"":`<div class="mut" style="margin-bottom:8px">Catalogue des prix non chargé : suggestions sans prix (voir les instructions pour l'activer).</div>`)
-  +SRES.map((p,k)=>`<div class="r"><div class="nm"><b>${esc(p.n)}</b><small>${esc(p.c||"")}</small></div><span class="pr">${p.t?eur(p.t):"—"}</span><div class="ac"><button onclick="askAddS(${k})">＋ Ajouter</button></div></div>`).join("")
+  if(CAT){const en=norm(x.en);CAT.forEach(p=>{if(norm(p.n+" "+(p.g||"")).includes(en)&&tt.every(t=>ct(t,p,W)))add(p)})}
+  else["Display (Booster Box)","Elite Trainer Box","Booster","Bundle"].forEach(ty=>{if(tt.every(t=>mt(t,wd(ty))))add({n:x.loc[x.loc.length-1]+" — "+ty,c:"Suggestion (sans prix)",g:"",i:null})})});
+ SRES=res.sort((a,b)=>a.n.localeCompare(b.n)).slice(0,80);if(body)body.style.display="none";
+ box.innerHTML=(CAT?"":`<div class="mut" style="margin-bottom:8px">Catalogue non chargé : suggestions sans prix et sans image (voir les instructions pour l'activer).</div>`)
+  +SRES.map(prow).join("")
   +`<div class="r"><div class="nm"><b>Ajouter « ${esc(q)} » manuellement</b><small>Tu saisiras les prix toi-même</small></div><div class="ac"><button onclick="askAddS(-1)">＋ Ajouter</button></div></div>`}
-function askAddS(k){const p=k<0?{n:$("sq").value.trim(),c:"",t:null,i:null}:SRES[k];PS=p;$("modal").innerHTML=`<div class="mb"><b>${esc(p.n)}</b><small style="display:block">${esc(p.c||"")} · ${p.t?eur(p.t):"prix indisponible"}</small>
+function askAddS(k){const p=k<0?{n:$("sq").value.trim(),c:"",g:"",i:null}:SRES[k];PS=p;const pp=p.i?pPrice(p):null;
+ $("modal").innerHTML=`<div class="mb"><div style="display:flex;gap:12px;align-items:center">${imgOf(p)?`<img src="${esc(imgOf(p))}" data-i="${esc(p.i||"")}" onerror="pErr(this)" style="height:90px;border-radius:6px;object-fit:contain">`:""}<div><b>${esc(p.n)}</b><small style="display:block">${esc(p.g||"")}${p.v?" · "+esc(p.v):""}${p.c?" · "+esc(p.c):""}</small><b style="display:block;margin-top:4px">${pp?eur(pp):"Prix à saisir"}</b></div></div>
 <label>Langue du produit</label><select id="sLg2">${LGO(S.lg)}</select><label>Quantité</label><input id="sQ2" type="number" min="1" value="1">
 <label>Prix d'achat unitaire € (optionnel)</label><input id="sB2" type="number" step="0.01" min="0">
 <button class="btn" onclick="confirmAddS()">Ajouter à mes scellés</button><button class="btn s" onclick="closeM()">Annuler</button></div>`;$("modal").classList.add("on")}
 function confirmAddS(){const p=PS,l=L[$("sLg2").value],b=$("sB2").value,q=Math.max(1,+$("sQ2").value||1);closeM();
- S.sealed.push({id:Date.now(),name:p.n,type:p.c||"",lg:l[0],cmLang:l[2],group:l[3],qty:q,buy:b===""?null:+b,cm:p.t||null,e:[p.t,p.a7,p.a30].filter(x=>x>0),other:null,pid:p.i||null,h:{}});save();render();toast("Produit ajouté ✓")}
-function applySealed(){if(!CATM)return;S.sealed.forEach(p=>{const c=p.pid&&CATM.get(p.pid);if(c&&c.t){p.cm=c.t;p.e=[c.t,c.a7,c.a30].filter(x=>x>0)}});save()}
+ S.sealed.push({id:Date.now(),name:p.n,type:[p.c,p.v].filter(Boolean).join(" · "),set:p.g||"",img:imgOf(p),lg:l[0],cmLang:l[2],group:l[3],qty:q,buy:b===""?null:+b,cm:null,e:p.e||[],u:p.u||[],other:null,pid:p.i||null,h:{}});save();render();toast("Produit ajouté ✓")}
+function applySealed(){if(!CATM)return;S.sealed.forEach(p=>{const c=p.pid&&(CATM.get(p.pid)||CATM.get("c"+p.pid));if(c){if(c.i&&p.pid!==c.i)p.pid=c.i;p.e=c.e||[];p.u=c.u||[];if(imgOf(c)&&!p.img)p.img=imgOf(c)}});save()}
 function mergeHist(){if(!SRV||!SRV.items)return;
  S.cards.forEach(c=>{const e=SRV.items["c:"+(c.tdLang||"en")+":"+c.tcgId];if(e)Object.entries(e).forEach(([d,v])=>{const x=coteWith(c,v);if(x>0)(c.h=c.h||{})[d]=x})});
  S.sealed.forEach(p=>{const e=p.pid&&SRV.items["s:"+p.pid];if(e)Object.entries(e).forEach(([d,v])=>{const x=coteWith(p,v);if(x>0)(p.h=p.h||{})[d]=x})});
@@ -335,13 +368,13 @@ function backfill(){const it=[...S.cards.map(c=>[c,0]),...S.sealed.map(p=>[p,1])
 const busy=()=>/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||$("modal").classList.contains("on");
 async function loadServer(){
  try{const r=await fetch("data/history.json?v="+Date.now());if(r.ok){SRV=await r.json();mergeHist()}}catch(e){}
- try{const r=await fetch("data/sealed.json");if(r.ok){CAT=await r.json();CATM=new Map(CAT.map(p=>[p.i,p]));applySealed()}}catch(e){}
+ try{const r=await fetch("data/sealed.json");if(r.ok){CAT=await r.json();CATM=new Map(CAT.flatMap(p=>p.m?[[p.i,p],["c"+p.m,p]]:[[p.i,p]]));buildCat();applySealed()}}catch(e){}
  if(!busy())render()}
-async function autoRefresh(){if(Date.now()-(S.lastRef||0)<6*36e5)return;const l=S.cards.filter(c=>c.tcgId);S.lastRef=Date.now();let i=0;
+async function autoRefresh(){if(S.pv!==2){S.pv=2;S.lastRef=0}if(Date.now()-(S.lastRef||0)<6*36e5)return;const l=S.cards.filter(c=>c.tcgId);S.lastRef=Date.now();let i=0;
  await Promise.all([0,1,2,3].map(async()=>{while(i<l.length){const c=l[i++],d=await det(c.tdLang||"en",c.tcgId,true);if(d){if(d.pr.cm!=null)c.cm=d.pr.cm;if(d.pr.tcg!=null)c.tcg=d.pr.tcg;c.e=d.pr.e;c.u=d.pr.u}}}));
  save();if(!busy()&&UI.page!=="search")render()}
 function trackList(){const k=new Set(),m=new Set();S.cards.forEach(c=>c.tcgId&&k.add((c.tdLang||"en")+"|"+c.tcgId));S.sealed.forEach(p=>p.pid&&m.add(p.pid));
- return{cards:[...k].sort().map(x=>{const[a,b]=x.split("|");return{lang:a,id:b}}),sealed:[...m].sort((a,b)=>a-b)}}
+ return{cards:[...k].sort().map(x=>{const[a,b]=x.split("|");return{lang:a,id:b}}),sealed:[...m].sort()}}
 function scheduleSync(){if(!S.gh||!S.gh.token||!S.gh.repo)return;if(JSON.stringify(trackList())===S.synced)return;clearTimeout(syncT);syncT=setTimeout(ghSync,4000)}
 async function ghSync(){const g=S.gh;if(!g||!g.token||!g.repo)return;const list=trackList(),body=JSON.stringify(list,null,1),url=`https://api.github.com/repos/${g.repo}/contents/data/collection.json`,h={Authorization:"Bearer "+g.token,Accept:"application/vnd.github+json"};
  try{let sha;const r=await fetch(url,{headers:h});if(r.ok){const j=await r.json();sha=j.sha;try{if(atob((j.content||"").replace(/\n/g,""))===body){S.synced=JSON.stringify(list);return}}catch(e){}}
@@ -350,28 +383,40 @@ async function ghSync(){const g=S.gh;if(!g||!g.token||!g.repo)return;const list=
  catch(e){toast("Synchro GitHub impossible")}}
 function saveGh(){S.gh={repo:$("ghRepo").value.trim(),token:$("ghTok").value.trim()};S.synced="";save();ghSync()}
 function exportTrack(){const a=document.createElement("a");a.href="data:application/json,"+encodeURIComponent(JSON.stringify(trackList(),null,1));a.download="collection.json";a.click()}
-function pSeal(){const t=UI.stab,list=S.sealed.filter(p=>t==="all"||p.group===t),tot=S.sealed.reduce((s,p)=>s+cote(p)*p.qty,0);
+function sBack(){if(UI.sset)UI.sset=null;else UI.sc=null;render()}
+function sealOwn(){const t=UI.stab,list=S.sealed.filter(p=>t==="all"||p.group===t),tot=S.sealed.reduce((a,p)=>a+cote(p)*p.qty,0);
  const fm=(k,l)=>`<div><label>${l}</label><input id="${k}" type="number" step="0.01" min="0"></div>`;
- return`<h1>Produits scellés</h1>
-<div class="p"><small>Cote totale des scellés</small><b>${eur(tot)}</b>${perChips()}${gr(series("seal"))}</div>
-<div class="p"><small>Rechercher un produit (catalogue Cardmarket, prix mis à jour chaque jour)</small><input class="in" id="sq" style="margin-top:8px" placeholder="Début du nom (ex : pris, etb, 151)" oninput="sSearch()" autocomplete="off"><div id="sres" style="margin-top:8px"></div></div>
-<details class="p"><summary>＋ Ajouter un produit manuellement</summary><div class="frm" style="padding:12px 0 0">
+ return`<div class="p"><small>Cote totale des scellés</small><b>${eur(tot)}</b>${perChips()}${gr(series("seal"))}</div>
+<div class="chips">${[["all","Tous"],...Object.entries(GL)].map(([k,l])=>`<button class="chip ${t===k?"on":""}" onclick="UI.stab='${k}';render()">${l}</button>`).join("")}</div>
+${list.map(p=>{const v=cote(p),g=p.buy!=null&&v>0?(v-p.buy)*p.qty:null,au=!!p.pid;return`<details ${OPEN.has(p.id)?"open":""} ontoggle="this.open?OPEN.add(${p.id}):OPEN.delete(${p.id})"><summary>${p.img?`<img src="${esc(p.img)}" style="height:52px;border-radius:4px" onerror="this.remove()">`:`<span style="font-size:30px">📦</span>`}<div><b>${esc(frName(p.name))}</b><small>${esc(frName(p.set||""))}${p.set&&p.type?" · ":""}${esc(p.type||"")} · ${(L[p.lg]||[])[1]||""}</small></div><div style="flex:none;text-align:right"><small>×${p.qty}</small><b>${eur(v*p.qty)}</b>${g!=null?`<small class="${g>=0?"up":"dn"}">${g>=0?"+":""}${eur(g)}</small>`:""}</div></summary>
+<div class="dt">${au?`<div><label>Moyenne web € (auto)</label><input type="text" disabled value="${webAvg(p)!=null?webAvg(p).toFixed(2):"—"}"></div><div><label>Prix perso €</label><input type="number" step="0.01" value="${p.other??""}" onchange="updS(${p.id},'other',this.value)"></div>`:`<div><label>Cardmarket €</label><input type="number" step="0.01" value="${p.cm??""}" onchange="updS(${p.id},'cm',this.value)"></div><div><label>Autre site €</label><input type="number" step="0.01" value="${p.other??""}" onchange="updS(${p.id},'other',this.value)"></div>`}
+<div><label>Achat € (unité)</label><input type="number" step="0.01" value="${p.buy??""}" onchange="updS(${p.id},'buy',this.value)"></div>
+<div><label>Quantité</label><div style="display:flex;gap:6px"><button class="btn s" style="margin:0" onclick="qtyS(${p.id},-1)">−</button><button class="btn s" style="margin:0" onclick="qtyS(${p.id},1)">＋</button></div></div>
+<div><label>&nbsp;</label><button class="btn s" style="margin:0" onclick="delS(${p.id})">Retirer</button></div><div></div>
+<div style="grid-column:1/-1"><label>Ventes eBay réussies € (prix séparés par un espace)</label><input type="text" placeholder="ex : 120 135 128,50" value="${esc(p.ebs||"")}" onchange="updS(${p.id},'ebs',this.value)"><small>${p.eb!=null?"Médiane des ventes : "+eur(p.eb)+" · ":""}<a href="${ebUrl(p.name)}" target="_blank" rel="noopener" style="color:var(--ac)">Voir les ventes eBay ↗</a></small></div>
+<div style="grid-column:1/-1"><small>Cote de ce produit</small>${gr(Object.entries(p.h||{}).sort())}</div>
+<a href="${sUrl(p.name,p.cmLang)}" target="_blank" rel="noopener" style="grid-column:1/-1;color:var(--ac)">Voir sur Cardmarket ↗</a></div></details>`}).join("")||`<div class="mut">Aucun produit scellé.</div>`}
+<details class="p" ${S.sealed.length?"":"open"}><summary>＋ Ajouter un produit manuellement</summary><div class="frm" style="padding:12px 0 0">
 <div style="grid-column:1/-1"><label>Nom du produit</label><input id="sName" placeholder="ex : Display Évolutions Prismatiques"></div>
 <div><label>Type</label><select id="sType">${TYPES.map(x=>`<option>${x}</option>`).join("")}</select></div>
 <div><label>Langue</label><select id="sLg">${LG.map(l=>`<option value="${l[0]}" ${S.lg===l[0]?"selected":""}>${l[1]}</option>`).join("")}</select></div>
 ${fm("sQty","Quantité").replace('type="number"','type="number" value="1"')}${fm("sBuy","Prix d'achat unitaire €")}${fm("sCm","Cote Cardmarket €")}${fm("sOth","Cote autre site €")}
-<button class="btn" style="grid-column:1/-1" onclick="addSeal()">Ajouter le produit</button>
-<button class="btn s" style="grid-column:1/-1;margin:0" onclick="window.open(sUrl($('sName').value,L[$('sLg').value][2]),'_blank')">Chercher le prix sur Cardmarket ↗</button></div></details>
-<div class="chips">${[["all","Tous"],...Object.entries(GL)].map(([k,l])=>`<button class="chip ${t===k?"on":""}" onclick="UI.stab='${k}';render()">${l}</button>`).join("")}</div>
-${list.map(p=>{const v=cote(p),g=p.buy!=null&&v>0?(v-p.buy)*p.qty:null;return`<details ${OPEN.has(p.id)?"open":""} ontoggle="this.open?OPEN.add(${p.id}):OPEN.delete(${p.id})"><summary><span style="font-size:30px">📦</span><div><b>${esc(p.name)}</b><small>${esc(p.type)} · ${(L[p.lg]||[])[1]||""}</small></div><div style="flex:none;text-align:right"><small>×${p.qty}</small><b>${eur(v*p.qty)}</b>${g!=null?`<small class="${g>=0?"up":"dn"}">${g>=0?"+":""}${eur(g)}</small>`:""}</div></summary>
-<div class="dt"><div><label>Cardmarket €</label><input type="number" step="0.01" value="${p.cm??""}" onchange="updS(${p.id},'cm',this.value)"></div>
-<div><label>Autre site €</label><input type="number" step="0.01" value="${p.other??""}" onchange="updS(${p.id},'other',this.value)"></div>
-<div><label>Achat € (unité)</label><input type="number" step="0.01" value="${p.buy??""}" onchange="updS(${p.id},'buy',this.value)"></div>
-<div><label>Quantité</label><div style="display:flex;gap:6px"><button class="btn s" style="margin:0" onclick="qtyS(${p.id},-1)">−</button><button class="btn s" style="margin:0" onclick="qtyS(${p.id},1)">＋</button></div></div>
-<div><label>&nbsp;</label><button class="btn s" style="margin:0" onclick="delS(${p.id})">Retirer</button></div><div><label>Moyenne web € (auto)</label><input type="text" disabled value="${webAvg(p)!=null?webAvg(p).toFixed(2):"—"}"></div>
-<div style="grid-column:1/-1"><label>Ventes eBay réussies € (prix séparés par un espace)</label><input type="text" placeholder="ex : 120 135 128,50" value="${esc(p.ebs||"")}" onchange="updS(${p.id},'ebs',this.value)"><small>${p.eb!=null?"Médiane des ventes : "+eur(p.eb)+" · ":""}<a href="${ebUrl(p.name)}" target="_blank" rel="noopener" style="color:var(--ac)">Voir les ventes eBay ↗</a></small></div>
-<div style="grid-column:1/-1"><small>Cote de ce produit</small>${gr(Object.entries(p.h||{}).sort())}</div>
-<a href="${sUrl(p.name,p.cmLang)}" target="_blank" rel="noopener" style="grid-column:1/-1;color:var(--ac)">Voir sur Cardmarket ↗</a></div></details>`}).join("")||`<div class="mut">Aucun produit scellé.</div>`}`}
+<button class="btn" style="grid-column:1/-1" onclick="addSeal()">Ajouter le produit</button></div></details>`}
+function pSeal(){loadFr();const own=S.sealed.reduce((a,p)=>a+p.qty,0),ownV=S.sealed.reduce((a,p)=>a+cote(p)*p.qty,0);let title="Produits",view="";
+ if(UI.sc==="own"){title="Ma collection";view=sealOwn()}
+ else if(UI.sc&&CATG&&CATG.has(UI.sc)&&!UI.sset){title=UI.sc;const m=new Map();CATG.get(UI.sc).filter(fil).forEach(p=>{const k=p.g||"Autre";let e=m.get(k);if(!e){e={n:k,a:p.ga||"",d:p.d||"",c:0};m.set(k,e)}e.c++});
+  view=`<div class="blk">${[...m.values()].sort((a,b)=>b.d.localeCompare(a.d)).map(e=>`<div class="sr" data-s="${esc(e.n)}" onclick="UI.sset=this.dataset.s;render()"><span class="cb">${esc(e.a||"•")}</span><div class="sn"><b style="margin:0">${esc(frName(e.n))}</b></div><div class="sp"><small>${e.c} produit${e.c>1?"s":""}</small></div></div>`).join("")}</div>`}
+ else if(UI.sc&&CATG&&UI.sset){title=frName(UI.sset);SRES=(CATG.get(UI.sc)||[]).filter(p=>(p.g||"Autre")===UI.sset&&fil(p));view=SRES.map(prow).join("")||`<div class="mut">Aucun produit.</div>`}
+ else{const cats=CATG?CATORD.filter(c=>CATG.has(c)):[];
+  view=`<div class="g2"><div class="p tile" onclick="UI.sc='own';render()"><div style="font-size:38px;text-align:center">📦</div><b style="font-size:18px;text-align:center;display:block">Ma collection</b><small style="display:block;text-align:center">${own} produit${own>1?"s":""} · ${eur(ownV)}</small></div>
+${cats.map(c=>{const l=CATG.get(c),im=imgOf([...l].sort((a,b)=>(b.d||"").localeCompare(a.d||"")).find(p=>imgOf(p))||{});return`<div class="p tile" data-c="${esc(c)}" onclick="UI.sc=this.dataset.c;UI.sset=null;render()" style="text-align:center">${im?`<img src="${esc(im)}" style="height:96px;object-fit:contain;max-width:100%" onerror="this.remove()">`:`<div style="font-size:38px">📦</div>`}<b style="font-size:16px;display:block;margin-top:6px">${esc(c)}</b><small>${l.length} produit${l.length>1?"s":""}</small></div>`}).join("")}</div>
+${CATG?"":`<div class="mut" style="margin:10px 0">Le catalogue des produits (avec images et prix) est généré chaque jour par le suivi automatique : lance « Run workflow » dans l'onglet Actions de GitHub. En attendant, tu peux ajouter un produit manuellement dans « Ma collection ».</div>`}`}
+ const back=UI.sc?`<button class="x" style="position:static;font-size:22px" onclick="sBack()">←</button>`:"";
+ return`<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">${back}<h1 style="margin:0;flex:1">${esc(title)}</h1></div>
+<input class="in" id="sq" style="padding:11px;margin-bottom:12px" placeholder="Rechercher un produit (ex : règne delta, display, etb)" oninput="sSearch()" autocomplete="off">
+${UI.sc==="Booster"?`<div class="chips">${[["all","Tous"],["loose","En vrac"],["blister","Blister (sous carton)"],["sleeved","Sous sachet"]].map(x=>`<button class="chip ${UI.sf===x[0]?"on":""}" onclick="UI.sf='${x[0]}';render()">${x[1]}</button>`).join("")}</div>`:""}
+${CAT&&CAT.length?(()=>{const wi=CAT.filter(p=>imgOf(p)).length;return`<div class="mut" style="margin:0 0 8px">Catalogue : ${CAT.length} produits${wi?" · "+wi+" avec image":""}</div>${wi?"":`<div class="mut" style="color:#ffb454;margin-bottom:8px">Le catalogue ne contient aucune image : relance « Run workflow » dans l'onglet Actions avec la dernière version de scripts/update.mjs.</div>`}`})():""}
+<div id="sres"></div><div id="sbody">${view}</div>`}
 async function refreshAll(){const l=S.cards.filter(c=>c.tcgId);let ok=0;
  for(const c of l){$("msg").textContent=`Actualisation ${ok}/${l.length}…`;const d=await det(c.tdLang||"en",c.tcgId,true);
   if(d){if(d.pr.cm!=null)c.cm=d.pr.cm;if(d.pr.tcg!=null)c.tcg=d.pr.tcg;c.e=d.pr.e;c.u=d.pr.u;ok++}}
@@ -405,6 +450,7 @@ ${c.gr?`<div><label>Société</label><select onchange="upd(${c.id},'gco',this.va
 <div><label>TCGplayer $</label><input type="number" step="0.01" value="${c.tcg??""}" onchange="upd(${c.id},'tcg',this.value)"></div>
 <div><label>Moyenne web € (auto)</label><input type="text" disabled value="${c.gr?"—":(webAvg(c)!=null?webAvg(c).toFixed(2):"—")}"></div>
 <div><label>Prix perso €</label><input type="number" step="0.01" value="${c.other??""}" onchange="upd(${c.id},'other',this.value)"></div>
+${!c.gr&&webConf(c)?`<small style="grid-column:1/-1;color:#ffb454">⚠ Les prix Cardmarket et TCGplayer sont très éloignés : le plus bas est ignoré dans la moyenne (probable erreur de correspondance de la source).</small>`:""}
 <div style="grid-column:1/-1"><label>Ventes eBay réussies € (prix séparés par un espace)</label><input type="text" placeholder="ex : 120 135 128,50" value="${esc(c.ebs||"")}" onchange="upd(${c.id},'ebs',this.value)">
 <small>${c.eb!=null?"Médiane des ventes : "+eur(c.eb)+" · ":""}<a href="${cardEb(c)}" target="_blank" rel="noopener" style="color:var(--ac)">Voir les ventes eBay ↗</a></small></div>
 <div><label>Quantité</label><div style="display:flex;gap:6px"><button class="btn s" style="margin:0" onclick="qty(${c.id},-1)">−</button><button class="btn s" style="margin:0" onclick="qty(${c.id},1)">＋</button></div></div>
@@ -438,7 +484,7 @@ ${UI.vgr?`<div class="p"><small>Cartes ${eur(vr)} · Gradées ${eur(vg)} · Scel
 <div class="chips">${[["all","Toutes"],...Object.entries(GL)].map(([k,l])=>`<button class="chip ${UI.tab===k?"on":""}" onclick="UI.tab='${k}';render()">${l}</button>`).join("")}
 ${[["all","Tous états"],["raw","Non gradées"],["gr","Gradées"]].map(x=>`<button class="chip ${UI.gf===x[0]?"on":""}" onclick="UI.gf='${x[0]}';render()">${x[1]}</button>`).join("")}${UI.setF?`<button class="chip on" onclick="UI.setF=null;render()">Extension ✕</button>`:""}</div>
 <div id="cbody">${colBody()}</div>`}
-function nav(p){UI.page=p;UI.setF=null;render();window.scrollTo(0,0)}
+function nav(p){UI.page=p;UI.setF=null;if(p==="seal"){UI.sc=null;UI.sset=null;UI.sf="all"}render();window.scrollTo(0,0)}
 function render(){if(S.cards.length||S.sealed.length)snap();$("app").innerHTML={home:pHome,search:pSearch,coll:pColl,seal:pSeal,ext:pExt}[UI.page]();
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===(UI.page==="ext"?"home":UI.page)));
  if(UI.page==="search")showRes();if(UI.open){if(S.cards.some(c=>c.id===UI.open))showCard(UI.open);else closeM()}}
